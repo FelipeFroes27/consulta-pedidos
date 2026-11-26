@@ -5,6 +5,7 @@ regras de EAN valido, escolha do EAN quando ha mais de um e o layout com as
 medidas a partir do canto superior esquerdo da etiqueta.
 """
 
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 
 from reportlab.lib.pagesizes import landscape
@@ -134,7 +135,7 @@ def _texto_ajustado(c, texto, x, y, fonte, tamanho, largura, minimo=6):
     c.drawString(x, y, texto)
 
 
-def _desenhar_etiqueta(c, item, moldura=False):
+def _desenhar_etiqueta(c, item, moldura=False, data_emissao=""):
     c.setFillColorRGB(0, 0, 0)
     c.setStrokeColorRGB(0, 0, 0)
 
@@ -150,10 +151,16 @@ def _desenhar_etiqueta(c, item, moldura=False):
     c.drawString(3 * mm, _y(20), "REFERÊNCIA")
     _texto_ajustado(c, item.get("referencia") or "—", 3 * mm, _y(25), FONTE_NEGRITO, 10, LARGURA_ESQUERDA)
 
+    # Data em que o lote de etiquetas foi baixado
+    if data_emissao:
+        c.setFont(FONTE_NEGRITO, 6.5)
+        c.drawString(3 * mm, _y(28.3), f"DATA REC: {data_emissao}")
+
+    # QTD so aparece quando alguem escreve no ajuste; fica no canto inferior direito
     quantidade = item.get("quantidade")
     if quantidade not in (None, ""):
-        c.setFont(FONTE_NEGRITO, 8)
-        c.drawString(3 * mm, _y(27.5), f"QTD: {quantidade}")
+        c.setFont(FONTE_NEGRITO, 7)
+        c.drawRightString(97 * mm, _y(28.3), f"QTD: {quantidade}")
 
     # Divisoria vertical
     c.setLineWidth(0.5)
@@ -188,17 +195,23 @@ def _desenhar_etiqueta(c, item, moldura=False):
     c.drawCentredString(CENTRO_DIREITA, _y(25.5), ean_legivel(ean))
 
 
-def gerar_etiquetas_pdf(itens, moldura=False):
+def hoje_brasilia():
+    return datetime.now(timezone(timedelta(hours=-3))).strftime("%d/%m/%Y")
+
+
+def gerar_etiquetas_pdf(itens, moldura=False, data_emissao=None):
     """Gera o PDF com uma pagina de 100 x 30 mm por copia, na ordem dos itens.
 
     Cada item: codigo, descricao, referencia, ean, quantidade (ou None) e copias.
+    data_emissao: texto impresso em "DATA REC:" (padrao: hoje, horario de Brasilia).
     """
+    data_emissao = hoje_brasilia() if data_emissao is None else data_emissao
     buffer = BytesIO()
     c = canvas.Canvas(buffer, pagesize=landscape((ALTURA, LARGURA)))
     c.setTitle("Etiquetas EAN-13")
     for item in itens:
         for _ in range(max(1, int(item.get("copias") or 1))):
-            _desenhar_etiqueta(c, item, moldura=moldura)
+            _desenhar_etiqueta(c, item, moldura=moldura, data_emissao=data_emissao)
             c.showPage()
     c.save()
     return buffer.getvalue()
